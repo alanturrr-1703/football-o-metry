@@ -3,8 +3,10 @@
 
 By default, the script skips ambiguous or unlicensed results. ``--lenient``
 allows additional name terms and historical variants. ``--very-lenient`` also
-allows partial name-token matches, while retaining football-context and
-open-license checks.
+allows a single distinctive name-token match (unless the title names a
+different club designator such as "City" or "Town"), while retaining
+football-context and open-license checks. In both modes the best-scoring file
+is chosen; ties are skipped as ambiguous.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from import_team_logos import (
     image_mime_type,
     seed_teams,
     store_logos,
+    team_name_lookup,
 )
 
 
@@ -74,6 +77,22 @@ TOKEN_STOPWORDS = {
     "svg",
     "png",
     "the",
+}
+# Words shared by many clubs; a match on these alone says nothing.
+GENERIC_NAME_TOKENS = {"united", "city", "real", "club", "sporting"}
+# Words that distinguish clubs sharing a place name. If a title contains one
+# the team name lacks, it is almost certainly a different club.
+CLUB_DESIGNATORS = GENERIC_NAME_TOKENS | {
+    "athletic",
+    "atletico",
+    "albion",
+    "county",
+    "rovers",
+    "town",
+    "wanderers",
+    "women",
+    "ladies",
+    "reserves",
 }
 LICENSE_RE = re.compile(
     r"^(?:cc0(?:\s|$)|cc by(?:-sa)?(?:\s|$)|public domain(?:\s|$))",
@@ -250,32 +269,21 @@ def eligible_candidates(
             )
         )
 
-        if very_lenient:
+        if lenient or very_lenient:
             overlap = team_tokens & title_tokens
-            distinctive_overlap = overlap - {
-                "united",
-                "city",
-                "real",
-                "club",
-                "sporting",
-            }
+            if not overlap - GENERIC_NAME_TOKENS:
+                continue
             if len(team_tokens) == 1:
-                if not team_tokens.issubset(title_tokens) or title_tokens - team_tokens:
+                # A single-word name ("Liverpool") must match the title exactly;
+                # otherwise "Liverpool Montevideo" would be accepted.
+                if title_tokens != team_tokens:
                     continue
-            elif not distinctive_overlap:
-                continue
-            score = (
-                len(overlap) / len(team_tokens),
-                -len(title_tokens - team_tokens),
-            )
-        elif lenient:
-            overlap = team_tokens & title_tokens
-            minimum_overlap = min(2, len(team_tokens))
-            if (
-                len(overlap) < minimum_overlap
-                or not overlap - {"united", "city", "real", "club", "sporting"}
-            ):
-                continue
+            elif len(overlap) < 2:
+                # Partial single-word matches are only allowed in very-lenient
+                # mode, and never when the title names a different club
+                # designator ("Manchester City" for "Manchester United").
+                if not very_lenient or (title_tokens - team_tokens) & CLUB_DESIGNATORS:
+                    continue
             score = (
                 len(overlap) / len(team_tokens),
                 -len(title_tokens - team_tokens),
@@ -310,8 +318,8 @@ def eligible_candidates(
             for candidate in candidates
             if candidate["match_score"] == best_score
         ]
-        if very_lenient:
-            candidates = candidates[:1]
+        # Ties are returned as-is so the caller reports them as ambiguous;
+        # Commons returns pages keyed by page id, so list order is not rank.
         for candidate in candidates:
             del candidate["match_score"]
     return candidates
@@ -425,7 +433,8 @@ def main() -> int:
         "--lenient",
         action="store_true",
         help=(
-            "allow partial name-token matches and historical variants; "
+            "allow extra title words and historical variants (at least two "
+            "name words must match; one-word names must match exactly); "
             "open-license and football-context checks still apply"
         ),
     )
@@ -433,8 +442,8 @@ def main() -> int:
         "--very-lenient",
         action="store_true",
         help=(
-            "also allow a partial distinctive name-token match and select the "
-            "best result; open-license and football-context checks still apply"
+            "also allow a single distinctive name-word match; ties are skipped "
+            "as ambiguous; open-license and football-context checks still apply"
         ),
     )
     args = parser.parse_args()
@@ -446,6 +455,9 @@ def main() -> int:
     manifest_path = args.output_dir / "manifest.csv"
     report_path = args.output_dir / "download-report.csv"
     manifest = read_existing_manifest(manifest_path)
+    # Manifest rows may use old spellings; index them by canonical name too.
+    lookup = team_name_lookup()
+    downloaded = {lookup.get(name, name) for name in manifest}
 
     teams = missing_teams()
     if args.team:
@@ -456,112 +468,116 @@ def main() -> int:
 
     report: list[dict[str, str]] = []
     added = 0
-    for position, (team_id, team_name) in enumerate(teams, start=1):
-        if team_name in manifest:
-            report.append(
-                {
-                    "team_name": team_name,
-                    "status": "already-downloaded",
-                    "reason": "already present in manifest",
-                    "commons_file": "",
-                }
-            )
-            continue
-
-        try:
-            search_is_lenient = args.lenient or args.very_lenient
-            pages = commons_search(team_name, lenient=search_is_lenient)
-            candidates = eligible_candidates(
-                team_name,
-                pages,
-                lenient=args.lenient,
-                very_lenient=args.very_lenient,
-            )
-            if not candidates:
+    try:
+        for position, (team_id, team_name) in enumerate(teams, start=1):
+            if team_name in downloaded:
                 report.append(
                     {
                         "team_name": team_name,
-                        "status": "skipped",
-                        "reason": "no matching image with an accepted open license",
+                        "status": "already-downloaded",
+                        "reason": "already present in manifest",
                         "commons_file": "",
                     }
                 )
-            elif len(candidates) != 1:
+                continue
+
+            try:
+                search_is_lenient = args.lenient or args.very_lenient
+                pages = commons_search(team_name, lenient=search_is_lenient)
+                candidates = eligible_candidates(
+                    team_name,
+                    pages,
+                    lenient=args.lenient,
+                    very_lenient=args.very_lenient,
+                )
+                if not candidates:
+                    report.append(
+                        {
+                            "team_name": team_name,
+                            "status": "skipped",
+                            "reason": "no matching image with an accepted open license",
+                            "commons_file": "",
+                        }
+                    )
+                elif len(candidates) != 1:
+                    report.append(
+                        {
+                            "team_name": team_name,
+                            "status": "skipped",
+                            "reason": f"{len(candidates)} eligible files; ambiguous match",
+                            "commons_file": " | ".join(
+                                candidate["title"] for candidate in candidates
+                            ),
+                        }
+                    )
+                else:
+                    candidate = candidates[0]
+                    base_name = f"team-{team_id}"
+                    destination = args.output_dir / base_name
+                    image_path = download_image(candidate["download_url"], destination)
+                    entry = {
+                        "team_name": team_name,
+                        "file_name": image_path.name,
+                        "source_url": candidate["source_url"],
+                        "license": candidate["license"],
+                        "attribution": candidate["attribution"],
+                    }
+                    manifest[team_name] = entry
+                    added += 1
+                    report.append(
+                        {
+                            "team_name": team_name,
+                            "status": "downloaded",
+                            "reason": candidate["license"],
+                            "commons_file": candidate["title"],
+                        }
+                    )
+            except HTTPError as error:
                 report.append(
                     {
                         "team_name": team_name,
-                        "status": "skipped",
-                        "reason": f"{len(candidates)} eligible files; ambiguous match",
-                        "commons_file": " | ".join(
-                            candidate["title"] for candidate in candidates
-                        ),
+                        "status": "error",
+                        "reason": str(error),
+                        "commons_file": "",
                     }
                 )
-            else:
-                candidate = candidates[0]
-                base_name = f"team-{team_id}"
-                destination = args.output_dir / base_name
-                image_path = download_image(candidate["download_url"], destination)
-                entry = {
-                    "team_name": team_name,
-                    "file_name": image_path.name,
-                    "source_url": candidate["source_url"],
-                    "license": candidate["license"],
-                    "attribution": candidate["attribution"],
-                }
-                manifest[team_name] = entry
-                added += 1
+                if error.code == 429:
+                    print("Wikimedia rate limit persisted; stopping this batch.", flush=True)
+                    break
+            except (URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
                 report.append(
                     {
                         "team_name": team_name,
-                        "status": "downloaded",
-                        "reason": candidate["license"],
-                        "commons_file": candidate["title"],
+                        "status": "error",
+                        "reason": str(error),
+                        "commons_file": "",
                     }
                 )
-        except HTTPError as error:
-            report.append(
-                {
-                    "team_name": team_name,
-                    "status": "error",
-                    "reason": str(error),
-                    "commons_file": "",
-                }
-            )
-            if error.code == 429:
-                print("Wikimedia rate limit persisted; stopping this batch.", flush=True)
-                break
-        except (URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
-            report.append(
-                {
-                    "team_name": team_name,
-                    "status": "error",
-                    "reason": str(error),
-                    "commons_file": "",
-                }
-            )
-        if position % 25 == 0:
-            print(f"Checked {position:,} of {len(teams):,} teams.", flush=True)
-        time.sleep(REQUEST_DELAY_SECONDS)
+            if position % 25 == 0:
+                print(f"Checked {position:,} of {len(teams):,} teams.", flush=True)
+            time.sleep(REQUEST_DELAY_SECONDS)
 
-    reported_names = {row["team_name"] for row in report}
-    for _, team_name in teams:
-        if team_name not in reported_names:
-            report.append(
-                {
-                    "team_name": team_name,
-                    "status": "deferred",
-                    "reason": "batch stopped after Wikimedia rate limiting",
-                    "commons_file": "",
-                }
-            )
+        reported_names = {row["team_name"] for row in report}
+        for _, team_name in teams:
+            if team_name not in reported_names:
+                report.append(
+                    {
+                        "team_name": team_name,
+                        "status": "deferred",
+                        "reason": "batch stopped after Wikimedia rate limiting",
+                        "commons_file": "",
+                    }
+                )
+    finally:
+        # Save progress even if the batch is interrupted, so files already
+        # downloaded are not fetched again on the next run.
+        write_csv(manifest_path, MANIFEST_FIELDS, list(manifest.values()))
+        write_csv(report_path, REPORT_FIELDS, report)
 
-    write_csv(manifest_path, MANIFEST_FIELDS, list(manifest.values()))
-    write_csv(report_path, REPORT_FIELDS, report)
     if missing_team_names:
         from import_team_logos import read_logo_manifest
 
-        logos = read_logo_manifest(args.output_dir, manifest_path, known_teams)
+        logos = read_logo_manifest(args.output_dir, manifest_path, team_name_lookup())
         store_logos(
             [logo for logo in logos if logo.team_name in missing_team_names]
         )
