@@ -1,0 +1,151 @@
+:root {
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  color: #e8eef8;
+  background: #0b1220;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  font-weight: 400;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+button {
+  font: inherit;
+}
+
+.page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 2rem;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgb(34 197 94 / 12%), transparent 48%),
+    #0b1220;
+}
+
+.status-card {
+  width: min(100%, 34rem);
+  padding: clamp(2rem, 6vw, 3.5rem);
+  border: 1px solid #263449;
+  border-radius: 1.25rem;
+  background: rgb(17 27 43 / 92%);
+  box-shadow: 0 2rem 6rem rgb(0 0 0 / 28%);
+}
+
+.eyebrow {
+  margin: 0 0 1rem;
+  color: #70e39a;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2rem, 7vw, 3.25rem);
+  letter-spacing: -0.055em;
+  line-height: 1.05;
+}
+
+.intro {
+  margin: 1rem 0 2.25rem;
+  color: #9aabc2;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.service-status {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid #344157;
+  border-radius: 0.85rem;
+  background: #101a2a;
+}
+
+.status-indicator {
+  width: 0.65rem;
+  height: 0.65rem;
+  flex: 0 0 auto;
+  margin-top: 0.3rem;
+  border-radius: 50%;
+  background: #91a1b7;
+}
+
+.is-up .status-indicator {
+  background: #4ade80;
+  box-shadow: 0 0 0.8rem rgb(74 222 128 / 45%);
+}
+
+.is-down .status-indicator {
+  background: #fb7185;
+}
+
+.status-label,
+.status-value,
+.error-detail {
+  margin: 0;
+}
+
+.status-label {
+  color: #9aabc2;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.status-value {
+  margin-top: 0.3rem;
+  color: #f0f5fc;
+  font-weight: 600;
+}
+
+.error-detail {
+  margin-top: 0.45rem;
+  color: #fda4af;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.check-button {
+  width: 100%;
+  margin-top: 1.25rem;
+  padding: 0.9rem 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  color: #062410;
+  background: #70e39a;
+  cursor: pointer;
+  font-weight: 700;
+  transition:
+    background 150ms ease,
+    transform 150ms ease;
+}
+
+.check-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #8bf0ad;
+}
+
+.check-button:focus-visible {
+  outline: 3px solid #e8eef8;
+  outline-offset: 3px;
+}
+
+.check-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
