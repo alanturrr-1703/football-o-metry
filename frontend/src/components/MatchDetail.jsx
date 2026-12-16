@@ -81,7 +81,7 @@ export default function MatchDetail({ matchId, onClose, onTeam }) {
           <>
             <header className="detail__banner">
               <span className="detail__flag">
-                {hasScore(match) ? "Full time" : match.status === "postponed" ? "Postponed" : "Kick-off"}
+                {hasScore(match) ? "Final score" : match.status === "postponed" ? "Postponed" : "Kick-off"}
               </span>
               <span className="detail__meta">
                 {match.competitionName} · {match.season}
@@ -98,7 +98,7 @@ export default function MatchDetail({ matchId, onClose, onTeam }) {
                   key={team.name}
                   type="button"
                   className={`detail__team ${won === (index ? "away" : "home") ? "is-winner" : ""}`}
-                  onClick={() => onTeam(team.name)}
+                  onClick={() => onTeam(team.name, team.id)}
                   title={`Show all matches for ${team.name}`}
                   style={{ order: index === 0 ? 0 : 2 }}
                 >
@@ -129,13 +129,13 @@ export default function MatchDetail({ matchId, onClose, onTeam }) {
             </div>
             {stats.length > 0 ? (
               <div className="stats">
-                <h3 className="stats__title">The numbers</h3>
+                <h3 className="stats__title">Team statistics</h3>
                 {stats.map(([key, label]) => (
                   <StatRow key={key} label={label} home={data.homeStats[key]} away={data.awayStats[key]} />
                 ))}
               </div>
             ) : (
-              <p className="muted center pad">No match statistics recorded.</p>
+              <p className="muted center pad">No team statistics on record for this match.</p>
             )}
             <footer className="detail__footer">
               <SourceLine label="Source" name={data.sourceName} url={data.sourceUrl} licence={data.sourceLicense} />

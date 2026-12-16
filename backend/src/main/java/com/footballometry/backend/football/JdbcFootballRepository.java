@@ -87,6 +87,10 @@ public class JdbcFootballRepository implements FootballRepository {
             where.append(" AND m.season = :season");
             params.put("season", query.season());
         }
+        if (query.teamId() != null) {
+            where.append(" AND (ht.team_id = :teamId OR at.team_id = :teamId)");
+            params.put("teamId", query.teamId());
+        }
         if (query.status() != null) {
             where.append(" AND m.status = :status");
             params.put("status", query.status());

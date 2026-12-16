@@ -54,7 +54,7 @@ class FootballControllerTest {
                 .andExpect(jsonPath("$.items[0].homeScore").value(2));
 
         assertThat(repository.lastQuery)
-                .isEqualTo(new MatchQuery("E0", "2025/26", "arsenal", null, 2, 25));
+                .isEqualTo(new MatchQuery("E0", "2025/26", "arsenal", null, null, 2, 25));
     }
 
     @Test

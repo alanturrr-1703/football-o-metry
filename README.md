@@ -35,10 +35,16 @@ start Vite with `BACKEND_URL=http://localhost:8090 FRONTEND_PORT=8082 npm run de
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/competitions` | Competitions with their seasons and match counts |
-| `GET /api/matches?competition=&season=&team=&status=&page=&size=` | Paged scores, newest first (fixtures soonest first); `size` ≤ 100 |
+| `GET /api/matches?competition=&season=&team=&teamId=&status=&page=&size=` | Paged scores, newest first (fixtures soonest first); `size` ≤ 100 |
 | `GET /api/matches/{id}` | One match with half-time, penalties, team stats and source |
 | `GET /api/standings?competition=&season=` | League table computed from finished league-phase matches |
 | `GET /api/teams/{id}/logo` | Stored team logo image |
+| `GET /api/clubs?season=` | Clubs in a season (latest by default) with competitions and squad size |
+| `GET /api/clubs/{id}` | Club header: competitions, games played and to play, Wikipedia link |
+| `GET /api/clubs/{id}/players` | The club's players, including loans in and out |
+| `GET /api/players?q=&teamId=&position=&onLoan=&page=&size=` | Player search by name or club (accent-insensitive); `size` ≤ 100 |
+| `GET /api/players/{id}` | One player |
+| `GET /api/players/{id}/photo` | Stored player photo |
 
 Build and verify the backend with:
 
@@ -165,3 +171,31 @@ source per match (lowest `source_priority`), and the app reads from it.
 Coverage is limited by what sources publish: domestic statistics start in
 2000/01 (Premier League), 2005/06 (La Liga, Serie A, Ligue 1) and 2017/18
 (Primeira Liga); the Champions League only has StatsBomb's finals.
+
+## Players and squads
+
+`scripts/import_players.py` loads the current squads of every club in the
+latest season into `football.players` (schema: `db/005_players.sql`):
+
+- **Squads and loans** come from each club's English Wikipedia article, the
+  "Fs player" rows in its squad section (CC BY-SA 4.0). Each club is matched
+  to its article through Wikidata and saved in `football.team_sources`; fix
+  wrong matches in `db/team_wikipedia_overrides.csv`.
+- **A loan is one row:** `current_team` is the club the player plays for
+  now, `loan_from_team` the club that owns him, plus `loan_until`. When both
+  clubs list the player, the page of the club he plays for wins. Clubs outside
+  the database are kept by name with a NULL id.
+- **Dates of birth and photos** come from Wikidata and Wikimedia Commons. Each
+  photo is stored with its licence and author, which the app shows.
+
+Wikimedia throttles scripts that give no contact details, so pass one:
+
+```bash
+python3 scripts/import_players.py --dry-run --no-photos --contact <your URL or email>
+python3 scripts/import_players.py --contact <your URL or email>
+```
+
+The dry run writes `scripts/output/player-import-*.csv` for review. Responses
+and photos are cached under `/Volumes/PortableSSD/football-data/players`, so a
+rerun only fetches what changed.
+

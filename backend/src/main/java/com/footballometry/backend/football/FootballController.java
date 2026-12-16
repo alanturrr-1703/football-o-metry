@@ -51,6 +51,7 @@ public class FootballController {
             @RequestParam(required = false) String competition,
             @RequestParam(required = false) String season,
             @RequestParam(required = false) String team,
+            @RequestParam(required = false) Long teamId,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
@@ -76,7 +77,7 @@ public class FootballController {
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw badRequest("size must be between 1 and " + MAX_PAGE_SIZE);
         }
-        return repository.matches(new MatchQuery(competition, season, team, status, page, size));
+        return repository.matches(new MatchQuery(competition, season, team, teamId, status, page, size));
     }
 
     @GetMapping("/matches/{id}")

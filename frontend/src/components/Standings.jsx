@@ -7,12 +7,12 @@ import TeamBadge from "./TeamBadge.jsx";
 function zonesFor(phaseName, groupCount, rowCount) {
   if (phaseName === "League" && groupCount === 1 && rowCount === 36) {
     return [
-      { from: 1, to: 8, kind: "top", label: "Straight to round of 16" },
+      { from: 1, to: 8, kind: "top", label: "Round of 16" },
       { from: 9, to: 24, kind: "mid", label: "Knockout play-offs" },
     ];
   }
   if (phaseName !== "League") {
-    return [{ from: 1, to: 2, kind: "top", label: "Top two advance" }];
+    return [{ from: 1, to: 2, kind: "top", label: "Advance" }];
   }
   return [
     { from: 1, to: 4, kind: "top", label: "Top four" },
@@ -24,7 +24,7 @@ function zoneOf(position, zones) {
   return zones.find((zone) => position >= zone.from && position <= zone.to)?.kind ?? "";
 }
 
-function Table({ title, rows, zones, compact, onTeam }) {
+function Table({ title, rows, zones, compact, onTeam, highlightId }) {
   return (
     <section className={`board ${compact ? "board--compact" : ""}`}>
       {title && (
@@ -50,10 +50,10 @@ function Table({ title, rows, zones, compact, onTeam }) {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.team.name} className={`zone-${zoneOf(row.position, zones)}`}>
+              <tr key={row.team.name} className={`zone-${zoneOf(row.position, zones)} ${row.team.id && row.team.id === highlightId ? "is-highlight" : ""}`}>
                 <td className="num pos">{row.position}</td>
                 <td>
-                  <button type="button" className="team-link" onClick={() => onTeam(row.team.name)}>
+                  <button type="button" className="team-link" onClick={() => onTeam(row.team.name, row.team.id)}>
                     <TeamBadge team={row.team} size={compact ? 22 : 28} />
                     <span>{row.team.name}</span>
                   </button>
@@ -75,7 +75,7 @@ function Table({ title, rows, zones, compact, onTeam }) {
   );
 }
 
-export default function Standings({ phases, competitionName, season, onTeam }) {
+export default function Standings({ phases, competitionName, season, onTeam, highlightId }) {
   return phases.map((phase) => {
     const grouped = phase.groups.length > 1;
     const zones = zonesFor(phase.name, phase.groups.length, phase.groups[0]?.rows.length ?? 0);
@@ -83,7 +83,7 @@ export default function Standings({ phases, competitionName, season, onTeam }) {
       <section key={phase.name} className="phase">
         <h2 className="ribbon">
           <span className="ribbon__main">{competitionName}</span>
-          <span className="ribbon__tail">{season} · {phase.name === "League" && !grouped ? "Table" : phase.name}</span>
+          <span className="ribbon__tail">{season} · {phase.name === "League" && !grouped ? "League table" : phase.name}</span>
         </h2>
         <div className={grouped ? "group-grid" : ""}>
           {phase.groups.map((group) => (
@@ -94,6 +94,7 @@ export default function Standings({ phases, competitionName, season, onTeam }) {
               zones={zones}
               compact={grouped}
               onTeam={onTeam}
+              highlightId={highlightId}
             />
           ))}
         </div>

@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ClubPage from "./components/ClubPage.jsx";
+import ClubsDirectory from "./components/ClubsDirectory.jsx";
 import FeaturedMatch from "./components/FeaturedMatch.jsx";
 import MatchDetail from "./components/MatchDetail.jsx";
 import Scenery from "./components/Scenery.jsx";
 import MatchList from "./components/MatchList.jsx";
+import PlayerPage from "./components/PlayerPage.jsx";
+import PlayersDirectory from "./components/PlayersDirectory.jsx";
 import Standings from "./components/Standings.jsx";
 import { useApi } from "./useApi.js";
 import { numberFormat } from "./format.js";
@@ -10,14 +14,22 @@ import { numberFormat } from "./format.js";
 const PAGE_SIZE = 50;
 const STATUS_OPTIONS = [
   ["", "All"],
-  ["finished", "Results"],
-  ["scheduled", "Fixtures"],
+  ["finished", "Played"],
+  ["scheduled", "Scheduled"],
 ];
 
 function readUrlState() {
   const params = new URLSearchParams(window.location.search);
   return {
-    view: params.get("view") === "standings" ? "standings" : "matches",
+    view: ["standings", "clubs", "players"].includes(params.get("view")) ? params.get("view") : "matches",
+    q: params.get("q") ?? "",
+    pos: ["GK", "DF", "MF", "FW"].includes(params.get("pos")) ? params.get("pos") : "",
+    loan: ["true", "false"].includes(params.get("loan")) ? params.get("loan") : "",
+    pclub: Number.parseInt(params.get("pclub") ?? "", 10) || null,
+    ppage: Math.max(0, Number.parseInt(params.get("ppage") ?? "0", 10) || 0),
+    player: Number.parseInt(params.get("player") ?? "", 10) || null,
+    club: Number.parseInt(params.get("club") ?? "", 10) || null,
+    tab: ["fixtures", "table", "squad"].includes(params.get("tab")) ? params.get("tab") : "fixtures",
     competition: params.get("competition") ?? "",
     season: params.get("season") ?? "",
     team: params.get("team") ?? "",
@@ -31,7 +43,11 @@ function writeUrlState(state, match) {
   const params = new URLSearchParams();
   if (match) params.set("match", match);
   for (const [key, value] of Object.entries(state)) {
-    if (value && !(key === "view" && value === "matches")) params.set(key, value);
+    if (!value || (key === "view" && value === "matches")) continue;
+    if ((key === "club" || key === "tab") && state.view !== "clubs") continue;
+    if (["q", "pos", "loan", "pclub", "ppage", "player"].includes(key) && state.view !== "players") continue;
+    if (key === "tab" && (!state.club || value === "fixtures")) continue;
+    params.set(key, value);
   }
   const query = params.toString();
   window.history.replaceState(null, "", query ? `?${query}` : window.location.pathname);
@@ -42,7 +58,7 @@ export default function App() {
   const [filters, setFilters] = useState(initialFilters);
   const [teamInput, setTeamInput] = useState(filters.team);
   const [selectedMatch, setSelectedMatch] = useState(initialMatch);
-  const { view, competition, season, team, status, page } = filters;
+  const { view, competition, season, team, status, page, club, tab, player } = filters;
 
   const update = useCallback((changes) => {
     setFilters((previous) => ({ ...previous, page: 0, ...changes }));
@@ -62,6 +78,30 @@ export default function App() {
   const competitionList = useMemo(() => competitions.data ?? [], [competitions.data]);
   const selectedCompetition = competitionList.find((item) => item.code === competition);
   const seasons = selectedCompetition?.seasons ?? [];
+  const coverage = useMemo(() => {
+    const all = competitionList.flatMap((item) => item.seasons);
+    if (!all.length) return null;
+    const years = all.map((item) => item.startYear);
+    return {
+      matches: all.reduce((sum, item) => sum + item.matchCount, 0),
+      competitions: competitionList.length,
+      first: Math.min(...years),
+      last: Math.max(...years),
+    };
+  }, [competitionList]);
+
+  const searchBox = useRef(null);
+  useEffect(() => {
+    const onKey = (event) => {
+      const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName ?? "");
+      if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        searchBox.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // The league table needs one competition and season; default sensibly.
   useEffect(() => {
@@ -97,6 +137,25 @@ export default function App() {
     [update],
   );
   const closeDetail = useCallback(() => setSelectedMatch(null), []);
+  const openClub = useCallback((id, section) => {
+    setSelectedMatch(null);
+    setFilters((previous) => ({
+      ...previous,
+      view: "clubs",
+      club: id,
+      tab: section ?? (previous.club === id ? previous.tab : "fixtures"),
+    }));
+    window.scrollTo({ top: 0 });
+  }, []);
+  const openPlayer = useCallback((id) => {
+    setSelectedMatch(null);
+    setFilters((previous) => ({ ...previous, view: "players", player: id }));
+    window.scrollTo({ top: 0 });
+  }, []);
+  const updatePlayerFilters = useCallback((changes) => {
+    setFilters((previous) => ({ ...previous, ...changes }));
+  }, []);
+  const clubs = useApi(view === "clubs" && !club ? "/api/clubs" : null);
 
   const total = matches.data?.total ?? 0;
   const firstShown = total ? page * PAGE_SIZE + 1 : 0;
@@ -107,27 +166,39 @@ export default function App() {
     <div className="app">
       <Scenery />
       <header className="masthead">
-        <p className="masthead__est"><span>Est. 1996</span></p>
-        <h1 className="wordmark">Football<span className="wordmark__amp">·o·</span>Metry</h1>
-        <p className="masthead__tagline">Every score, kept properly</p>
+        <div className="masthead__brand">
+          <h1 className="wordmark">Football<span className="wordmark__amp">·o·</span>Metry</h1>
+          <p className="masthead__tagline">Match records and team statistics, European top flight</p>
+        </div>
         <nav className="tabs" aria-label="View">
           {[
-            ["matches", "Scores"],
-            ["standings", "Tables"],
+            ["matches", "Matches"],
+            ["standings", "Standings"],
+            ["clubs", "Clubs"],
+            ["players", "Players"],
           ].map(([value, label]) => (
             <button
               key={value}
               type="button"
               className={view === value ? "is-active" : ""}
               aria-pressed={view === value}
-              onClick={() => update({ view: value })}
+              onClick={() => update({ view: value, club: null, player: null })}
             >
               {label}
             </button>
           ))}
         </nav>
+        {coverage && (
+          <dl className="coverage">
+            <div><dt>Matches</dt><dd>{numberFormat.format(coverage.matches)}</dd></div>
+            <div><dt>Competitions</dt><dd>{coverage.competitions}</dd></div>
+            <div><dt>Seasons</dt><dd>{coverage.first}/{String(coverage.first + 1).slice(2)} – {coverage.last}/{String(coverage.last + 1).slice(2)}</dd></div>
+            <div><dt>Sources</dt><dd>4, cross-checked</dd></div>
+          </dl>
+        )}
       </header>
 
+      {(view === "matches" || view === "standings") && (
       <section className="filters" aria-label="Filters">
         <label>
           <span>Competition</span>
@@ -157,14 +228,16 @@ export default function App() {
         {view === "matches" && (
           <>
             <label className="filters__search">
-              <span>Team</span>
+              <span>Club</span>
               <input
+                ref={searchBox}
                 type="search"
-                placeholder="Search a team…"
+                placeholder="Name or alias, e.g. Man City"
                 value={teamInput}
                 maxLength={100}
                 onChange={(event) => setTeamInput(event.target.value)}
               />
+              <kbd className="filters__kbd" aria-hidden="true">/</kbd>
             </label>
             <div className="segmented" role="group" aria-label="Match status">
               {STATUS_OPTIONS.map(([value, label]) => (
@@ -182,6 +255,7 @@ export default function App() {
           </>
         )}
       </section>
+      )}
 
       {competitions.error && <p className="error banner">Could not load competitions: {competitions.error}</p>}
 
@@ -191,14 +265,14 @@ export default function App() {
             <div className="summary">
               <span>
                 {matches.loading && !matches.data
-                  ? "Loading matches…"
-                  : `${numberFormat.format(firstShown)}–${numberFormat.format(lastShown)} of ${numberFormat.format(total)} matches`}
+                  ? "Querying…"
+                  : `${numberFormat.format(firstShown)}–${numberFormat.format(lastShown)} of ${numberFormat.format(total)}`}
               </span>
-              {matches.loading && matches.data && <span className="muted">Updating…</span>}
+              {matches.loading && matches.data && <span className="muted">Refreshing…</span>}
             </div>
             {matches.error && <p className="error banner">{matches.error}</p>}
             {matches.data && matches.data.items.length === 0 && (
-              <p className="empty">No matches found for these filters.</p>
+              <p className="empty">No matches for this filter combination.</p>
             )}
             {matches.data && page === 0 && matches.data.items[0] && (
               <FeaturedMatch match={matches.data.items[0]} onSelect={setSelectedMatch} />
@@ -226,11 +300,11 @@ export default function App() {
 
         {view === "standings" && (
           <>
-            {standings.loading && <p className="muted">Loading table…</p>}
+            {standings.loading && <p className="muted">Computing standings…</p>}
             {standings.error && <p className="error banner">{standings.error}</p>}
             {standings.data && standings.data.length === 0 && (
               <p className="empty">
-                No table for this season — it has only knockout matches, or none have been played yet.
+                No standings for this season: knockout-only format, or no matches played yet.
               </p>
             )}
             {standings.data && standings.data.length > 0 && (
@@ -239,28 +313,68 @@ export default function App() {
                   phases={standings.data}
                   competitionName={selectedCompetition?.name ?? competition}
                   season={season}
-                  onTeam={(name) => showTeam(name)}
+                  onTeam={(name, id) => (id ? openClub(id) : showTeam(name))}
                 />
-                <p className="footnote">
-                  Calculated from finished matches: 3 points for a win, 1 for a draw, ordered by points,
-                  goal difference, then goals scored. Official tie-breakers (such as head-to-head) and
-                  points deductions are not applied. Groups without a letter in the source are rebuilt
-                  from who played whom and numbered in order of their first match.
-                </p>
+                <dl className="method">
+                  <div><dt>Method</dt><dd>Computed from played matches. 3 / 1 / 0 points; ranked by points, goal difference, goals for.</dd></div>
+                  <div><dt>Not applied</dt><dd>Head-to-head and other official tie-breakers; points deductions.</dd></div>
+                  <div><dt>Groups</dt><dd>Where the source omits group letters, groups are rebuilt from the fixture graph and numbered by first match date.</dd></div>
+                </dl>
               </>
             )}
           </>
+        )}
+        {view === "clubs" && !club && (
+          <>
+            {clubs.loading && <p className="muted">Loading clubs…</p>}
+            {clubs.error && <p className="error banner">{clubs.error}</p>}
+            {clubs.data && (
+              <ClubsDirectory clubs={clubs.data} competitions={competitionList} onOpen={openClub} />
+            )}
+          </>
+        )}
+        {view === "clubs" && club && (
+          <ClubPage
+            key={club}
+            clubId={club}
+            tab={tab}
+            onTab={(value) => setFilters((previous) => ({ ...previous, tab: value }))}
+            onClub={openClub}
+            onPlayer={openPlayer}
+            onSelect={setSelectedMatch}
+            onBack={() => setFilters((previous) => ({ ...previous, club: null }))}
+          />
+        )}
+        {view === "players" && !player && (
+          <PlayersDirectory
+            filters={filters}
+            onFilters={updatePlayerFilters}
+            onPlayer={openPlayer}
+            onClub={openClub}
+            searchRef={searchBox}
+          />
+        )}
+        {view === "players" && player && (
+          <PlayerPage
+            key={player}
+            playerId={player}
+            onPlayer={openPlayer}
+            onClub={openClub}
+            onBack={() => setFilters((previous) => ({ ...previous, player: null }))}
+          />
         )}
       </main>
 
       <footer className="pitchside">
         <p>
-          Scores from football-data.co.uk, OpenFootball and Wikipedia · Selected statistics from StatsBomb open data
+          Data: football-data.co.uk · OpenFootball (CC0) · Wikipedia (CC BY-SA) · StatsBomb Open Data.
+          Standings are computed, not official.
         </p>
+        <p className="pitchside__hint">Press <kbd>/</kbd> to search · <kbd>Esc</kbd> closes a match</p>
       </footer>
 
       {selectedMatch !== null && (
-        <MatchDetail matchId={selectedMatch} onClose={closeDetail} onTeam={showTeam} />
+        <MatchDetail matchId={selectedMatch} onClose={closeDetail} onTeam={(name, id) => (id ? openClub(id) : showTeam(name))} />
       )}
     </div>
   );

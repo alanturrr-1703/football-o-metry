@@ -6,7 +6,7 @@ export default function FeaturedMatch({ match, onSelect }) {
   const won = winner(match);
   return (
     <button type="button" className="hero" onClick={() => onSelect(match.id)}>
-      <span className="hero__eyebrow">{hasScore(match) ? "The latest result" : "The next fixture"}</span>
+      <span className="hero__eyebrow">{hasScore(match) ? "Most recent result" : "Next scheduled"}</span>
       <span className="hero__strap">
         {match.competitionName}{match.stage ? ` · ${stageLabel(match.stage)}` : ""} · {formatDate(match.date)}
       </span>
@@ -31,7 +31,7 @@ export default function FeaturedMatch({ match, onSelect }) {
           <span>{match.away.name}</span>
         </span>
       </span>
-      <span className="hero__cta">View the match</span>
+      <span className="hero__cta">Match details →</span>
     </button>
   );
 }

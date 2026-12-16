@@ -97,6 +97,7 @@ public final class FootballModels {
             String competition,
             String season,
             String team,
+            Long teamId,
             String status,
             int page,
             int size) {
