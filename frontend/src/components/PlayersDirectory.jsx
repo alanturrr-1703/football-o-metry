@@ -6,10 +6,11 @@ import PlayerCard from "./PlayerCard.jsx";
 const PAGE_SIZE = 48;
 const POSITIONS = [["", "All"], ["GK", "GK"], ["DF", "DF"], ["MF", "MF"], ["FW", "FW"]];
 const LOAN = [["", "All"], ["true", "On loan"], ["false", "Permanent"]];
+const STATUS = [["current", "Current squads"], ["former", "Former"], ["", "All"]];
 
 /** Every player at every club, searchable by name or club. */
 export default function PlayersDirectory({ filters, onFilters, onPlayer, onClub, searchRef }) {
-  const { q, pos, loan, pclub, ppage } = filters;
+  const { q, pos, loan, pclub, ppage, pstatus } = filters;
   const [text, setText] = useState(q);
   const clubs = useApi("/api/clubs");
 
@@ -21,7 +22,7 @@ export default function PlayersDirectory({ filters, onFilters, onPlayer, onClub,
   }, [text, q, onFilters]);
 
   const players = useApi("/api/players", {
-    q, position: pos, onLoan: loan, teamId: pclub || undefined, page: ppage, size: PAGE_SIZE,
+    q, position: pos, onLoan: loan, status: pstatus, teamId: pclub || undefined, page: ppage, size: PAGE_SIZE,
   });
   const total = players.data?.total ?? 0;
   const lastPage = Math.max(0, Math.ceil(total / PAGE_SIZE) - 1);
@@ -48,6 +49,12 @@ export default function PlayersDirectory({ filters, onFilters, onPlayer, onClub,
             {(clubs.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>
+        <div className="segmented" role="group" aria-label="Status">
+          {STATUS.map(([value, label]) => (
+            <button key={value || "all"} type="button" className={pstatus === value ? "is-active" : ""}
+              aria-pressed={pstatus === value} onClick={() => onFilters({ pstatus: value, ppage: 0 })}>{label}</button>
+          ))}
+        </div>
         <div className="segmented" role="group" aria-label="Position">
           {POSITIONS.map(([value, label]) => (
             <button key={value || "all"} type="button" className={pos === value ? "is-active" : ""}

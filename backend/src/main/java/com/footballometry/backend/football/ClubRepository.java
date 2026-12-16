@@ -1,5 +1,7 @@
 package com.footballometry.backend.football;
 
+import com.footballometry.backend.football.ClubModels.AlumniPage;
+import com.footballometry.backend.football.ClubModels.CareerSpell;
 import com.footballometry.backend.football.ClubModels.ClubDetail;
 import com.footballometry.backend.football.ClubModels.ClubSummary;
 import com.footballometry.backend.football.ClubModels.PlayerPage;
@@ -27,4 +29,9 @@ public interface ClubRepository {
     PlayerPage players(PlayerQuery query);
 
     Optional<PlayerSummary> player(long playerId);
+
+    List<CareerSpell> career(long playerId);
+
+    /** Players who once played for the club and are not there now. */
+    AlumniPage alumni(long teamId, int page, int size);
 }

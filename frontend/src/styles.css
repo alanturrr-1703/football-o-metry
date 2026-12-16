@@ -509,3 +509,15 @@ button.club-link:hover span { text-decoration: underline; text-decoration-color:
   .portrait--large { width: 10rem; height: 12.5rem; }
   .profile__facts { grid-template-columns: 1fr; }
 }
+
+/* ---------- Career ---------- */
+.profile__career { margin: 0 0 2.4rem; }
+.career { margin: 0.6rem 0 0; padding: 0; list-style: none; border-left: 1px solid var(--sky); }
+.career li { position: relative; display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 1rem; align-items: center; padding: 0.55rem 0 0.55rem 1.2rem; border-bottom: 1px solid var(--hair); }
+.career li::before { content: ""; position: absolute; left: -4px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1px var(--sky); }
+.career li.is-open::before { background: var(--camel); box-shadow: 0 0 0 1px var(--camel); }
+.career__years { color: var(--muted); font-family: var(--mono); font-size: 0.74rem; }
+.career__club { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.career__club .club-link { font-family: var(--serif); font-size: 1.12rem; font-weight: 500; }
+.career__loan { padding: 0.02rem 0.35rem; border: 1px solid var(--sky); color: var(--home); font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.player__spell { color: var(--camel); font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.04em; }

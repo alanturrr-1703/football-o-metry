@@ -1,5 +1,8 @@
 package com.footballometry.backend.football;
 
+import com.footballometry.backend.football.ClubModels.AlumniPage;
+import com.footballometry.backend.football.ClubModels.Alumnus;
+import com.footballometry.backend.football.ClubModels.CareerSpell;
 import com.footballometry.backend.football.ClubModels.ClubCompetition;
 import com.footballometry.backend.football.ClubModels.ClubDetail;
 import com.footballometry.backend.football.ClubModels.ClubSummary;
@@ -204,6 +207,11 @@ public class JdbcClubRepository implements ClubRepository {
             where.append(" AND p.on_loan = :onLoan");
             params.put("onLoan", query.onLoan());
         }
+        if ("current".equals(query.status())) {
+            where.append(" AND p.squad <> 'former'");
+        } else if ("former".equals(query.status())) {
+            where.append(" AND p.squad = 'former'");
+        }
         long total = jdbc.sql("SELECT count(*) " + PLAYER_FROM + where)
                 .params(params)
                 .query(Long.class)
@@ -228,6 +236,59 @@ public class JdbcClubRepository implements ClubRepository {
                 .optional();
     }
 
+    @Override
+    public List<CareerSpell> career(long playerId) {
+        return jdbc.sql("""
+                        SELECT c.team_id, c.team_name, t.logo_image IS NOT NULL AS has_logo,
+                               c.start_year, c.end_year, c.on_loan
+                        FROM football.player_career c
+                        LEFT JOIN football.teams t ON t.team_id = c.team_id
+                        WHERE c.player_id = :id
+                        ORDER BY c.start_year NULLS FIRST, c.end_year NULLS LAST, c.team_name
+                        """)
+                .param("id", playerId)
+                .query((rs, row) -> new CareerSpell(
+                        new TeamRef(rs.getObject("team_id", Long.class), rs.getString("team_name"),
+                                rs.getBoolean("has_logo")),
+                        rs.getObject("start_year", Integer.class),
+                        rs.getObject("end_year", Integer.class),
+                        rs.getBoolean("on_loan")))
+                .list();
+    }
+
+    @Override
+    public AlumniPage alumni(long teamId, int page, int size) {
+        String spells = """
+                WITH spells AS (
+                    SELECT c.player_id, min(c.start_year) AS from_year,
+                           CASE WHEN bool_or(c.end_year IS NULL) THEN NULL ELSE max(c.end_year) END AS to_year
+                    FROM football.player_career c
+                    JOIN football.players p ON p.player_id = c.player_id
+                    WHERE c.team_id = :id
+                      AND p.current_team_id IS DISTINCT FROM :id
+                      AND p.loan_from_team_id IS DISTINCT FROM :id
+                    GROUP BY c.player_id
+                )
+                """;
+        long total = jdbc.sql(spells + "SELECT count(*) FROM spells")
+                .param("id", teamId)
+                .query(Long.class)
+                .single();
+        List<Alumnus> items = jdbc.sql(spells + PLAYER_SELECT + ", s.from_year, s.to_year " + PLAYER_FROM
+                        + " JOIN spells s ON s.player_id = p.player_id"
+                        + " ORDER BY s.to_year DESC NULLS LAST, s.from_year DESC NULLS LAST, p.full_name"
+                        + " LIMIT :limit OFFSET :offset")
+                .param("id", teamId)
+                .param("limit", size)
+                .param("offset", (long) page * size)
+                .query((rs, row) -> new Alumnus(
+                        playerSummary(rs),
+                        rs.getObject("from_year", Integer.class),
+                        rs.getObject("to_year", Integer.class)))
+                .list();
+        return new AlumniPage(items, page, size, total);
+    }
+
     private static PlayerSummary playerSummary(ResultSet rs) throws SQLException {
         Date born = rs.getDate("date_of_birth");
         int number = rs.getInt("shirt_number");
@@ -241,7 +302,8 @@ public class JdbcClubRepository implements ClubRepository {
                 born == null ? null : born.toLocalDate(),
                 hasNumber ? number : null,
                 rs.getString("squad"),
-                new TeamRef(rs.getObject("current_team_id", Long.class),
+                rs.getString("current_team_name") == null ? null
+                        : new TeamRef(rs.getObject("current_team_id", Long.class),
                         rs.getString("current_team_name"), rs.getBoolean("current_has_logo")),
                 rs.getBoolean("on_loan"),
                 loanFromName == null ? null : new TeamRef(rs.getObject("loan_from_team_id", Long.class),

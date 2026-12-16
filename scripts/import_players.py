@@ -141,7 +141,8 @@ def api(base: str, params: dict[str, str], cache: Path) -> dict:
         # Never keep an error (such as maxlag) in the cache.
         (cache / "api" / hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]).unlink(missing_ok=True)
         code = data["error"].get("code", "")
-        if code not in ("maxlag", "ratelimited", "internal_api_error_DBQueryError") or attempt == 5:
+        retryable = ("maxlag", "ratelimited", "internal_api_error_DBQueryError", "cirrussearch-too-busy-error")
+        if code not in retryable or attempt == 5:
             if code == "missingtitle":
                 return {}
             raise RuntimeError(f"API error {code}: {data['error'].get('info', '')}")
@@ -586,10 +587,25 @@ def detect_mime(content: bytes) -> str | None:
     return None
 
 
+def title_batches(names: list[str], limit: int = 50, max_chars: int = 2500):
+    """Batches of at most `limit` names whose encoded length keeps URLs short."""
+    batch: list[str] = []
+    size = 0
+    for name in names:
+        length = len(quote(name)) + 10
+        if batch and (len(batch) == limit or size + length > max_chars):
+            yield batch
+            batch, size = [], 0
+        batch.append(name)
+        size += length
+    if batch:
+        yield batch
+
+
 def add_photos(players: dict[str, Player], images: dict[str, str], cache: Path) -> int:
     files = sorted(set(images.values()))
     info: dict[str, dict] = {}
-    for batch in chunks(files, 50):
+    for batch in title_batches(files):
         data = api(COMMONS_API, {
             "action": "query", "titles": "|".join(f"File:{name}" for name in batch),
             "prop": "imageinfo", "iiprop": "url|mime|extmetadata",
@@ -707,9 +723,11 @@ def store(clubs: list[Club], players: dict[str, Player], retrieved_at: datetime)
     statements = ["BEGIN;", "CREATE TEMP TABLE seen_players (player_key text PRIMARY KEY) ON COMMIT DROP;",
                   f"INSERT INTO seen_players VALUES ({'), ('.join(sql_text(p.key) for p in players.values())});"
                   if players else ""]
-    # Players no longer in any tracked squad are removed; the rest are upserted.
+    # Players no longer in any tracked squad are removed (import_player_careers.py
+    # adds them back as former players); the rest are upserted.
     statements.append(
-        "DELETE FROM football.players p WHERE NOT EXISTS "
+        # Former players belong to import_player_careers.py; leave them alone.
+        "DELETE FROM football.players p WHERE p.squad <> 'former' AND NOT EXISTS "
         "(SELECT 1 FROM seen_players s WHERE s.player_key = p.player_key);"
     )
     for batch in chunks(rows, 200):

@@ -1,4 +1,5 @@
 import { useApi } from "../useApi.js";
+import Career from "./Career.jsx";
 import PlayerCard, { ClubLink, POSITION_NAMES, Portrait, age } from "./PlayerCard.jsx";
 
 function formatBirth(date) {
@@ -10,6 +11,7 @@ export default function PlayerPage({ playerId, onPlayer, onClub, onBack }) {
   const { data: player, error } = useApi(`/api/players/${playerId}`);
   const clubId = player?.current?.id;
   const squad = useApi(clubId ? `/api/clubs/${clubId}/players` : null);
+  const career = useApi(`/api/players/${playerId}/career`);
 
   if (error) return <p className="error banner">{error}</p>;
   if (!player) return <p className="muted">Loading player…</p>;
@@ -33,7 +35,11 @@ export default function PlayerPage({ playerId, onPlayer, onClub, onBack }) {
           <dl className="profile__facts">
             <div>
               <dt>Current team</dt>
-              <dd><ClubLink team={player.current} onClub={onClub} badge={26} /></dd>
+              <dd>
+                {player.current
+                  ? <ClubLink team={player.current} onClub={onClub} badge={26} />
+                  : <span className="muted">No current club on record</span>}
+              </dd>
             </div>
             {player.onLoan && player.loanFrom && (
               <div>
@@ -46,7 +52,10 @@ export default function PlayerPage({ playerId, onPlayer, onClub, onBack }) {
             )}
             <div><dt>Nationality</dt><dd>{player.nationality ?? "—"}</dd></div>
             <div><dt>Born</dt><dd>{player.dateOfBirth ? `${formatBirth(player.dateOfBirth)} (${years})` : "—"}</dd></div>
-            <div><dt>Squad</dt><dd>{player.squad === "academy" ? "Academy / reserves" : "First team"}</dd></div>
+            <div>
+              <dt>Status</dt>
+              <dd>{{ academy: "Academy / reserves", former: "Former player of a tracked club", first_team: "First team" }[player.squad]}</dd>
+            </div>
             {player.roleNote && <div><dt>Role</dt><dd>{player.roleNote}</dd></div>}
           </dl>
           <p className="profile__links">
@@ -61,7 +70,16 @@ export default function PlayerPage({ playerId, onPlayer, onClub, onBack }) {
         </p>
       )}
 
-      {teammates.length > 0 && (
+      <section className="profile__career">
+        <h3 className="ribbon ribbon--small">
+          <span className="ribbon__main">Career</span>
+          <span className="ribbon__tail">{career.data ? `${career.data.length} spells` : ""}</span>
+        </h3>
+        {career.data && <Career spells={career.data} onClub={onClub} />}
+        <p className="footnote-plain">Club history from Wikidata (CC0). National teams are not listed.</p>
+      </section>
+
+      {teammates.length > 0 && player.squad !== "former" && (
         <section>
           <h3 className="ribbon ribbon--small">
             <span className="ribbon__main">Teammates at {player.current.name}</span>

@@ -1,5 +1,8 @@
 package com.footballometry.backend.football;
 
+import com.footballometry.backend.football.ClubModels.AlumniPage;
+import com.footballometry.backend.football.ClubModels.Alumnus;
+import com.footballometry.backend.football.ClubModels.CareerSpell;
 import com.footballometry.backend.football.ClubModels.ClubDetail;
 import com.footballometry.backend.football.ClubModels.ClubSummary;
 import com.footballometry.backend.football.ClubModels.PlayerPage;
@@ -74,16 +77,17 @@ class ClubControllerTest {
     @Test
     void searchesPlayersWithNormalisedFilters() throws Exception {
         mockMvc.perform(get("/api/players").param("q", "  saka ").param("position", "fw")
-                        .param("onLoan", "false").param("page", "1").param("size", "24"))
+                        .param("onLoan", "false").param("status", "former").param("page", "1").param("size", "24"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].name").value("Loaned Player"));
-        assertThat(repository.lastQuery).isEqualTo(new PlayerQuery("saka", null, "FW", false, 1, 24));
+        assertThat(repository.lastQuery).isEqualTo(new PlayerQuery("saka", null, "FW", false, "former", 1, 24));
     }
 
     @Test
     void rejectsBadPlayerFilters() throws Exception {
         mockMvc.perform(get("/api/players").param("position", "ST")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/players").param("status", "retired")).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/players").param("size", "500")).andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/players").param("q", "x".repeat(101))).andExpect(status().isBadRequest());
     }
@@ -94,6 +98,24 @@ class ClubControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.loanFrom.name").value("Arsenal FC"));
         mockMvc.perform(get("/api/players/4")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void returnsCareerWithUnlinkedClubs() throws Exception {
+        mockMvc.perform(get("/api/players/3/career"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[1].team.name").value("Inter Miami CF"))
+                .andExpect(jsonPath("$[1].team.id").doesNotExist())
+                .andExpect(jsonPath("$[1].endYear").doesNotExist());
+    }
+
+    @Test
+    void listsFormerPlayersOfAClub() throws Exception {
+        mockMvc.perform(get("/api/clubs/1/former").param("page", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].fromYear").value(2004))
+                .andExpect(jsonPath("$.items[0].player.name").value("Loaned Player"));
+        mockMvc.perform(get("/api/clubs/1/former").param("size", "0")).andExpect(status().isBadRequest());
     }
 
     private static final class FakeRepository implements ClubRepository {
@@ -137,6 +159,18 @@ class ClubControllerTest {
         @Override
         public Optional<PlayerSummary> player(long playerId) {
             return playerId == 3 ? Optional.of(players(1).get(0)) : Optional.empty();
+        }
+
+        @Override
+        public List<CareerSpell> career(long playerId) {
+            return List.of(
+                    new CareerSpell(new TeamRef(1L, "FC Barcelona", true), 2004, 2021, false),
+                    new CareerSpell(new TeamRef(null, "Inter Miami CF", false), 2023, null, false));
+        }
+
+        @Override
+        public AlumniPage alumni(long teamId, int page, int size) {
+            return new AlumniPage(List.of(new Alumnus(players(1).get(0), 2004, 2021)), page, size, 1);
         }
 
         @Override

@@ -27,9 +27,11 @@ function readUrlState() {
     loan: ["true", "false"].includes(params.get("loan")) ? params.get("loan") : "",
     pclub: Number.parseInt(params.get("pclub") ?? "", 10) || null,
     ppage: Math.max(0, Number.parseInt(params.get("ppage") ?? "0", 10) || 0),
+    // Current squads by default; "all" and "former" are explicit.
+    pstatus: ["former", "all"].includes(params.get("pstatus")) ? (params.get("pstatus") === "all" ? "" : "former") : "current",
     player: Number.parseInt(params.get("player") ?? "", 10) || null,
     club: Number.parseInt(params.get("club") ?? "", 10) || null,
-    tab: ["fixtures", "table", "squad"].includes(params.get("tab")) ? params.get("tab") : "fixtures",
+    tab: ["fixtures", "table", "squad", "former"].includes(params.get("tab")) ? params.get("tab") : "fixtures",
     competition: params.get("competition") ?? "",
     season: params.get("season") ?? "",
     team: params.get("team") ?? "",
@@ -43,9 +45,14 @@ function writeUrlState(state, match) {
   const params = new URLSearchParams();
   if (match) params.set("match", match);
   for (const [key, value] of Object.entries(state)) {
+    if (key === "pstatus" && value === "" && state.view === "players") {
+      params.set("pstatus", "all");
+      continue;
+    }
     if (!value || (key === "view" && value === "matches")) continue;
     if ((key === "club" || key === "tab") && state.view !== "clubs") continue;
-    if (["q", "pos", "loan", "pclub", "ppage", "player"].includes(key) && state.view !== "players") continue;
+    if (["q", "pos", "loan", "pclub", "ppage", "player", "pstatus"].includes(key) && state.view !== "players") continue;
+    if (key === "pstatus" && value === "current") continue;
     if (key === "tab" && (!state.club || value === "fixtures")) continue;
     params.set(key, value);
   }

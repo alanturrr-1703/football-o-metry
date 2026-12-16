@@ -1,5 +1,7 @@
 package com.footballometry.backend.football;
 
+import com.footballometry.backend.football.ClubModels.AlumniPage;
+import com.footballometry.backend.football.ClubModels.CareerSpell;
 import com.footballometry.backend.football.ClubModels.ClubDetail;
 import com.footballometry.backend.football.ClubModels.ClubSummary;
 import com.footballometry.backend.football.ClubModels.PlayerPage;
@@ -28,6 +30,7 @@ public class ClubController {
 
     private static final Pattern SEASON = Pattern.compile("\\d{4}/\\d{2}");
     private static final Set<String> POSITIONS = Set.of("GK", "DF", "MF", "FW");
+    private static final Set<String> STATUSES = Set.of("current", "former");
     static final int MAX_QUERY_LENGTH = 100;
     static final int MAX_PAGE_SIZE = 100;
 
@@ -69,6 +72,7 @@ public class ClubController {
             @RequestParam(required = false) Long teamId,
             @RequestParam(required = false) String position,
             @RequestParam(required = false) Boolean onLoan,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "48") int size) {
         String text = q == null || q.isBlank() ? null : q.strip();
@@ -79,19 +83,32 @@ public class ClubController {
         if (pos != null && !POSITIONS.contains(pos)) {
             throw badRequest("position must be one of " + POSITIONS);
         }
-        if (page < 0 || page > 10_000) {
-            throw badRequest("page must be between 0 and 10000");
+        String state = status == null || status.isBlank() ? null : status.strip();
+        if (state != null && !STATUSES.contains(state)) {
+            throw badRequest("status must be one of " + STATUSES);
         }
-        if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw badRequest("size must be between 1 and " + MAX_PAGE_SIZE);
-        }
-        return repository.players(new PlayerQuery(text, teamId, pos, onLoan, page, size));
+        checkPage(page, size);
+        return repository.players(new PlayerQuery(text, teamId, pos, onLoan, state, page, size));
     }
 
     @GetMapping("/players/{id}")
     public PlayerSummary player(@PathVariable long id) {
         return repository.player(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Player not found"));
+    }
+
+    @GetMapping("/players/{id}/career")
+    public List<CareerSpell> career(@PathVariable long id) {
+        return repository.career(id);
+    }
+
+    @GetMapping("/clubs/{id}/former")
+    public AlumniPage alumni(
+            @PathVariable long id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "48") int size) {
+        checkPage(page, size);
+        return repository.alumni(id, page, size);
     }
 
     @GetMapping("/players/{id}/photo")
@@ -104,6 +121,15 @@ public class ClubController {
                 .eTag(photo.sha256())
                 .header("X-Content-Type-Options", "nosniff")
                 .body(photo.image());
+    }
+
+    private static void checkPage(int page, int size) {
+        if (page < 0 || page > 10_000) {
+            throw badRequest("page must be between 0 and 10000");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw badRequest("size must be between 1 and " + MAX_PAGE_SIZE);
+        }
     }
 
     private static ResponseStatusException badRequest(String message) {

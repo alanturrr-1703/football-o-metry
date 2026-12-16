@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useApi } from "../useApi.js";
+import PlayerCard from "./PlayerCard.jsx";
 import MatchList from "./MatchList.jsx";
 import Standings from "./Standings.jsx";
 import Squad from "./Squad.jsx";
@@ -8,7 +10,49 @@ const TABS = [
   ["fixtures", "Fixtures"],
   ["table", "Table"],
   ["squad", "Squad"],
+  ["former", "Former players"],
 ];
+
+const ALUMNI_PAGE = 48;
+
+function FormerPlayers({ clubId, onPlayer, onClub }) {
+  const [page, setPage] = useState(0);
+  const alumni = useApi(`/api/clubs/${clubId}/former`, { page, size: ALUMNI_PAGE });
+  if (alumni.error) return <p className="error banner">{alumni.error}</p>;
+  if (!alumni.data) return <p className="muted">Loading former players…</p>;
+  const { items, total } = alumni.data;
+  const lastPage = Math.max(0, Math.ceil(total / ALUMNI_PAGE) - 1);
+  if (!total) return <p className="empty">No former players on record.</p>;
+  return (
+    <>
+      <h3 className="ribbon ribbon--small">
+        <span className="ribbon__main">Former players since 1996</span>
+        <span className="ribbon__tail">{total} players · most recent first</span>
+      </h3>
+      <ul className={`player-grid ${alumni.loading ? "is-stale" : ""}`}>
+        {items.map(({ player, fromYear, toYear }) => (
+          <PlayerCard
+            key={player.id}
+            player={player}
+            showClub
+            showNumber={false}
+            spell={`Here ${fromYear ?? "?"}${toYear === fromYear ? "" : `–${toYear ?? ""}`}`}
+            onPlayer={onPlayer}
+            onClub={onClub}
+          />
+        ))}
+      </ul>
+      {total > ALUMNI_PAGE && (
+        <nav className="pager" aria-label="Pages">
+          <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>‹ Previous</button>
+          <span>Page {page + 1} of {lastPage + 1}</span>
+          <button type="button" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>Next ›</button>
+        </nav>
+      )}
+      <p className="footnote-plain">From Wikidata club histories (CC0); men with an English Wikipedia article.</p>
+    </>
+  );
+}
 
 function Fixtures({ club, onSelect }) {
   const upcoming = useApi("/api/matches", { teamId: club.id, season: club.season, status: "scheduled", size: 100 });
@@ -111,6 +155,7 @@ export default function ClubPage({ clubId, tab, onTab, onClub, onPlayer, onSelec
           ))
           : <p className="empty">No competitions this season.</p>
       )}
+      {tab === "former" && <FormerPlayers clubId={data.id} onPlayer={onPlayer} onClub={onClub} />}
       {tab === "squad" && (
         players.error
           ? <p className="error banner">{players.error}</p>

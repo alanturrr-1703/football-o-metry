@@ -52,7 +52,7 @@ export function ClubLink({ team, onClub, badge = 18 }) {
  * One player. A loan always reads the same way: the club he plays for now,
  * then "On loan from" the club that owns him.
  */
-export default function PlayerCard({ player, showClub = false, showNumber = true, onPlayer, onClub }) {
+export default function PlayerCard({ player, showClub = false, showNumber = true, spell, onPlayer, onClub }) {
   const years = age(player.dateOfBirth);
   return (
     <li className="player">
@@ -67,7 +67,10 @@ export default function PlayerCard({ player, showClub = false, showNumber = true
         <span className="player__facts">
           {[player.position, player.nationality, years !== null ? `${years} yrs` : null].filter(Boolean).join(" · ")}
         </span>
-        {showClub && <ClubLink team={player.current} onClub={onClub} />}
+        {spell && <span className="player__spell">{spell}</span>}
+        {showClub && (player.current
+          ? <ClubLink team={player.current} onClub={onClub} />
+          : <span className="player__note">No current club on record</span>)}
         {player.onLoan && player.loanFrom && (
           <span className="player__loan">
             On loan from{" "}

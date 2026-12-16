@@ -42,9 +42,11 @@ start Vite with `BACKEND_URL=http://localhost:8090 FRONTEND_PORT=8082 npm run de
 | `GET /api/clubs?season=` | Clubs in a season (latest by default) with competitions and squad size |
 | `GET /api/clubs/{id}` | Club header: competitions, games played and to play, Wikipedia link |
 | `GET /api/clubs/{id}/players` | The club's players, including loans in and out |
-| `GET /api/players?q=&teamId=&position=&onLoan=&page=&size=` | Player search by name or club (accent-insensitive); `size` ≤ 100 |
+| `GET /api/players?q=&teamId=&position=&onLoan=&status=&page=&size=` | Player search by name or club (accent-insensitive); `size` ≤ 100 |
 | `GET /api/players/{id}` | One player |
 | `GET /api/players/{id}/photo` | Stored player photo |
+| `GET /api/players/{id}/career` | Club career, oldest first; clubs without a page have a null id |
+| `GET /api/clubs/{id}/former?page=&size=` | Former players of the club, most recent first |
 
 Build and verify the backend with:
 
@@ -198,4 +200,19 @@ python3 scripts/import_players.py --contact <your URL or email>
 The dry run writes `scripts/output/player-import-*.csv` for review. Responses
 and photos are cached under `/Volumes/PortableSSD/football-data/players`, so a
 rerun only fetches what changed.
+
+### Former players and careers
+
+`scripts/import_player_careers.py` adds everyone with an English Wikipedia
+article who played for a current club from 1996 on (`squad = 'former'`), and
+every player's club career from Wikidata into `football.player_career`
+(schema: `db/006_player_careers.sql`). National teams are left out; clubs link
+to the app only when they are in `football.teams`.
+
+```bash
+python3 scripts/import_player_careers.py --contact <your URL or email>
+```
+
+See `docs/adr/0002-data-sources-and-scraping.md` for the sources and the rules
+every import follows.
 

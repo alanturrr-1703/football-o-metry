@@ -62,8 +62,23 @@ public final class ClubModels {
     public record PlayerPhoto(byte[] image, String mimeType, String sha256) {
     }
 
-    /** Validated player-search filters; null fields mean "no filter". */
-    public record PlayerQuery(String text, Long teamId, String position, Boolean onLoan, int page, int size) {
+    /**
+     * Validated player-search filters; null fields mean "no filter".
+     * {@code status} is "current" (in a tracked squad) or "former".
+     */
+    public record PlayerQuery(
+            String text, Long teamId, String position, Boolean onLoan, String status, int page, int size) {
+    }
+
+    /** One club spell; {@code team.id} is null when the club has no page in the app. */
+    public record CareerSpell(TeamRef team, Integer startYear, Integer endYear, boolean onLoan) {
+    }
+
+    /** A former player of a club, with the years of his spell(s) there. */
+    public record Alumnus(PlayerSummary player, Integer fromYear, Integer toYear) {
+    }
+
+    public record AlumniPage(List<Alumnus> items, int page, int size, long total) {
     }
 
     public record PlayerPage(List<PlayerSummary> items, int page, int size, long total) {
