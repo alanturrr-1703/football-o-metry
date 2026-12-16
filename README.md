@@ -4,11 +4,17 @@ The app is split into a JavaScript frontend and a Spring Boot backend:
 
 - `backend/` is a Spring Boot API on port `8080`.
 - `frontend/` is a React app built with Vite on port `8081`; it proxies `/api` requests to the backend while developing.
-- The existing PostgreSQL schema is not wired in yet, so persistence and domain APIs remain open for the LLD.
+- The backend reads match scores, competitions, league tables and team logos
+  from the local PostgreSQL database in the `football-db` Docker container.
 
-Run the backend from the repository root:
+Run the backend from the repository root. It connects to
+`jdbc:postgresql://localhost:5433/football` as `football`; supply the password
+through `FOOTBALL_DB_PASSWORD` (override the URL or user with `FOOTBALL_DB_URL`
+and `FOOTBALL_DB_USER`):
 
 ```sh
+export FOOTBALL_DB_PASSWORD="$(docker inspect football-db \
+  --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^POSTGRES_PASSWORD=//p')"
 mvn -pl backend spring-boot:run
 ```
 
@@ -21,7 +27,18 @@ npm run dev
 ```
 
 Open the UI at `http://localhost:8081`. The backend health endpoint is
-`http://localhost:8080/api/health`.
+`http://localhost:8080/api/health`. To run against a backend on another port,
+start Vite with `BACKEND_URL=http://localhost:8090 FRONTEND_PORT=8082 npm run dev`.
+
+### API
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/competitions` | Competitions with their seasons and match counts |
+| `GET /api/matches?competition=&season=&team=&status=&page=&size=` | Paged scores, newest first (fixtures soonest first); `size` ≤ 100 |
+| `GET /api/matches/{id}` | One match with half-time, penalties, team stats and source |
+| `GET /api/standings?competition=&season=` | League table computed from finished league-phase matches |
+| `GET /api/teams/{id}/logo` | Stored team logo image |
 
 Build and verify the backend with:
 
@@ -100,3 +117,51 @@ python3.14 scripts/review_team_logos.py
 
 The table shows each stored logo, its license and attribution, and highlights
 teams that still have no image. Select a row to open its Wikimedia source page.
+
+## One name per club
+
+The match sources spell clubs differently ("Man City", "Manchester City FC",
+"Manchester City FC (ENG)", "Manchester City"). `scripts/resolve_team_aliases.py`
+groups those spellings deterministically and stores one canonical name per club
+(the official long name, e.g. "Manchester City FC"):
+
+```sh
+python3 scripts/resolve_team_aliases.py          # dry run; writes scripts/output/team-alias-report*.csv
+python3 scripts/resolve_team_aliases.py --apply  # pg_dump backup to the SSD, then merge
+```
+
+Names are merged when their normalised forms match (accents, FC/CF/SC-style
+legal words, years and country codes removed; abbreviations such as
+"Man"/"Nott'm" and translations such as "München"/"Munich" unified), or when
+one name is contained in exactly one other club's name ("Leeds" → "Leeds United
+FC"). Automatic merges are refused when the clubs are from different countries,
+appeared in the same competition and season in the same source, or would join
+two distinct football-data.co.uk names. Cases no rule can decide are recorded
+in `db/team_alias_overrides.csv` (`merge`, `separate` or `canonical` rows).
+
+Every former spelling is kept in `football.team_aliases`. A trigger on
+`football.matches` (see `db/003_team_aliases.sql`) rewrites known aliases to the
+canonical name on insert or update, so re-running the importers does not split
+clubs again. If an import introduces a brand-new spelling, run the resolver
+again. Team search in the app also matches former spellings.
+
+## Match statistics
+
+`football.match_team_stats` (see `db/004_match_team_stats.sql`) holds one row
+per match, side and source: shots, shots on target, corners, fouls, offsides,
+yellow and red cards, plus provenance (`source_name`, `source_url`,
+`source_license`). The view `football.match_team_stats_preferred` picks one
+source per match (lowest `source_priority`), and the app reads from it.
+
+- **football-data.co.uk** (priority 10): copied automatically by a trigger from
+  `football.matches.home_stats`/`away_stats` whenever the importers write them.
+- **StatsBomb open data** (priority 20): `python3 scripts/import_statsbomb_stats.py`
+  counts statistics from StatsBomb event files for matches that have none.
+  Raw files are cached on the SSD and never committed: the StatsBomb Public
+  Data User Agreement allows research use but forbids redistribution and
+  commercial use, and published analysis must credit StatsBomb with its logo.
+  Remove these rows with `DELETE FROM football.match_team_stats WHERE source_name = 'StatsBomb'`.
+
+Coverage is limited by what sources publish: domestic statistics start in
+2000/01 (Premier League), 2005/06 (La Liga, Serie A, Ligue 1) and 2017/18
+(Primeira Liga); the Champions League only has StatsBomb's finals.
