@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClubPage from "./components/ClubPage.jsx";
 import ClubsDirectory from "./components/ClubsDirectory.jsx";
 import FeaturedMatch from "./components/FeaturedMatch.jsx";
+import Home from "./components/Home.jsx";
 import MatchDetail from "./components/MatchDetail.jsx";
 import Scenery from "./components/Scenery.jsx";
 import MatchList from "./components/MatchList.jsx";
 import PlayerPage from "./components/PlayerPage.jsx";
 import PlayersDirectory from "./components/PlayersDirectory.jsx";
 import Standings from "./components/Standings.jsx";
+import StadiumsDirectory from "./components/StadiumsDirectory.jsx";
 import { useApi } from "./useApi.js";
 import { numberFormat } from "./format.js";
+
+const StadiumPage = lazy(() => import("./components/Bernabeu.jsx"));
 
 const PAGE_SIZE = 50;
 const STATUS_OPTIONS = [
@@ -20,15 +24,17 @@ const STATUS_OPTIONS = [
 
 function readUrlState() {
   const params = new URLSearchParams(window.location.search);
+  // Older links used view=bernabeu; it now lives under Stadiums.
+  const legacy = params.get("view") === "bernabeu";
   return {
-    view: ["standings", "clubs", "players"].includes(params.get("view")) ? params.get("view") : "matches",
+    view: legacy ? "stadiums" : ["matches", "standings", "clubs", "players", "stadiums"].includes(params.get("view")) ? params.get("view") : "home",
+    stadium: legacy ? "bernabeu" : /^[a-z0-9-]{1,40}$/.test(params.get("stadium") ?? "") ? params.get("stadium") : null,
+    stab: ["squad", "matches", "seasons", "alltime", "touch"].includes(params.get("stab")) ? params.get("stab") : legacy && params.get("sb") ? "touch" : "squad",
     q: params.get("q") ?? "",
     pos: ["GK", "DF", "MF", "FW"].includes(params.get("pos")) ? params.get("pos") : "",
-    loan: ["true", "false"].includes(params.get("loan")) ? params.get("loan") : "",
     pclub: Number.parseInt(params.get("pclub") ?? "", 10) || null,
     ppage: Math.max(0, Number.parseInt(params.get("ppage") ?? "0", 10) || 0),
-    // Current squads by default; "all" and "former" are explicit.
-    pstatus: ["former", "all"].includes(params.get("pstatus")) ? (params.get("pstatus") === "all" ? "" : "former") : "current",
+    pgroup: ["all", "loan", "former"].includes(params.get("pgroup")) ? params.get("pgroup") : "current",
     player: Number.parseInt(params.get("player") ?? "", 10) || null,
     club: Number.parseInt(params.get("club") ?? "", 10) || null,
     tab: ["fixtures", "table", "squad", "former"].includes(params.get("tab")) ? params.get("tab") : "fixtures",
@@ -38,6 +44,10 @@ function readUrlState() {
     status: params.get("status") ?? "",
     page: Math.max(0, Number.parseInt(params.get("page") ?? "0", 10) || 0),
     match: Number.parseInt(params.get("match") ?? "", 10) || null,
+    sb: Number.parseInt(params.get("sb") ?? "", 10) || null,
+    sbseason: /^\d{4}(\/\d{4})?$/.test(params.get("sbseason") ?? "") ? params.get("sbseason") : "",
+    sbmatch: Number.parseInt(params.get("sbmatch") ?? "", 10) || null,
+    sseason: /^\d{4}\/\d{2}$/.test(params.get("sseason") ?? "") ? params.get("sseason") : "",
   };
 }
 
@@ -45,14 +55,16 @@ function writeUrlState(state, match) {
   const params = new URLSearchParams();
   if (match) params.set("match", match);
   for (const [key, value] of Object.entries(state)) {
-    if (key === "pstatus" && value === "" && state.view === "players") {
-      params.set("pstatus", "all");
-      continue;
-    }
-    if (!value || (key === "view" && value === "matches")) continue;
+    if (!value || (key === "view" && value === "home")) continue;
+    if (["competition", "season", "team", "status", "page"].includes(key)
+        && state.view !== "matches" && state.view !== "standings") continue;
     if ((key === "club" || key === "tab") && state.view !== "clubs") continue;
-    if (["q", "pos", "loan", "pclub", "ppage", "player", "pstatus"].includes(key) && state.view !== "players") continue;
-    if (key === "pstatus" && value === "current") continue;
+    if (["q", "pos", "pclub", "ppage", "player", "pgroup"].includes(key) && state.view !== "players") continue;
+    if (key === "pgroup" && value === "current") continue;
+    if (["stadium", "stab", "sb", "sbseason", "sbmatch", "sseason"].includes(key) && (state.view !== "stadiums" || !state.stadium)) continue;
+    if (key === "stab" && value === "squad") continue;
+    if (["sb", "sbseason", "sbmatch"].includes(key) && state.stab !== "touch") continue;
+    if (key === "sseason" && !["squad", "matches"].includes(state.stab)) continue;
     if (key === "tab" && (!state.club || value === "fixtures")) continue;
     params.set(key, value);
   }
@@ -174,35 +186,33 @@ export default function App() {
       <Scenery />
       <header className="masthead">
         <div className="masthead__brand">
-          <h1 className="wordmark">Football<span className="wordmark__amp">·o·</span>Metry</h1>
+          <h1 className="wordmark">
+            <button type="button" className="wordmark__home" onClick={() => update({ view: "home", club: null, player: null })}>
+              Football<span className="wordmark__amp">·o·</span>Metry
+            </button>
+          </h1>
           <p className="masthead__tagline">Match records and team statistics, European top flight</p>
         </div>
         <nav className="tabs" aria-label="View">
           {[
+            ["home", "Home"],
             ["matches", "Matches"],
             ["standings", "Standings"],
             ["clubs", "Clubs"],
             ["players", "Players"],
+            ["stadiums", "Stadiums"],
           ].map(([value, label]) => (
             <button
               key={value}
               type="button"
               className={view === value ? "is-active" : ""}
               aria-pressed={view === value}
-              onClick={() => update({ view: value, club: null, player: null })}
+              onClick={() => update({ view: value, club: null, player: null, stadium: null })}
             >
               {label}
             </button>
           ))}
         </nav>
-        {coverage && (
-          <dl className="coverage">
-            <div><dt>Matches</dt><dd>{numberFormat.format(coverage.matches)}</dd></div>
-            <div><dt>Competitions</dt><dd>{coverage.competitions}</dd></div>
-            <div><dt>Seasons</dt><dd>{coverage.first}/{String(coverage.first + 1).slice(2)} – {coverage.last}/{String(coverage.last + 1).slice(2)}</dd></div>
-            <div><dt>Sources</dt><dd>4, cross-checked</dd></div>
-          </dl>
-        )}
       </header>
 
       {(view === "matches" || view === "standings") && (
@@ -267,6 +277,9 @@ export default function App() {
       {competitions.error && <p className="error banner">Could not load competitions: {competitions.error}</p>}
 
       <main className="content">
+        {view === "home" && (
+          <Home coverage={coverage} competitions={competitionList} onOpen={(value) => update({ view: value, club: null, player: null, stadium: null })} />
+        )}
         {view === "matches" && (
           <>
             <div className="summary">
@@ -361,13 +374,35 @@ export default function App() {
             searchRef={searchBox}
           />
         )}
+        {view === "stadiums" && !filters.stadium && (
+          <StadiumsDirectory onOpen={(slug) => setFilters((previous) => ({ ...previous, stadium: slug, stab: "squad" }))} />
+        )}
+        {view === "stadiums" && filters.stadium && (
+          <Suspense fallback={<p className="muted">Loading the stadium…</p>}>
+            <StadiumPage
+              key={filters.stadium}
+              slug={filters.stadium}
+              state={filters}
+              onState={(changes) => setFilters((previous) => ({ ...previous, ...changes }))}
+              onPlayer={openPlayer}
+              onClub={openClub}
+              onSelectMatch={setSelectedMatch}
+              onBack={() => setFilters((previous) => ({ ...previous, stadium: null }))}
+            />
+          </Suspense>
+        )}
         {view === "players" && player && (
           <PlayerPage
             key={player}
             playerId={player}
             onPlayer={openPlayer}
             onClub={openClub}
+            onSelectMatch={setSelectedMatch}
             onBack={() => setFilters((previous) => ({ ...previous, player: null }))}
+            onBernabeu={(sb) => {
+              setFilters((previous) => ({ ...previous, view: "stadiums", stadium: "bernabeu", stab: "touch", sb, sbseason: "", sbmatch: null }));
+              window.scrollTo({ top: 0 });
+            }}
           />
         )}
       </main>
