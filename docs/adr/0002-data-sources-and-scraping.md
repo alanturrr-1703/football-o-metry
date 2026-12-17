@@ -33,6 +33,8 @@ techniques every import script follows.
 | Current squads and loans | English Wikipedia club articles ("Fs player" rows) | CC BY-SA 4.0 | `import_players.py` |
 | Club ↔ article matching, dates of birth, careers | Wikidata | CC0 | `import_players.py`, `import_player_careers.py` |
 | Player photos | Wikimedia Commons | Per-file licence (CC BY, CC BY-SA, CC0, public domain), stored with author | `import_players.py`, `import_player_careers.py` |
+| Club season squads, matches and scorers (1996/97 on) | English Wikipedia club season articles | CC BY-SA 4.0 | `import_club_season.py` |
+| Per-match player statistics, line-ups, events; home grounds | API-Football (api-sports.io), the user's own free key | The account's terms of service; local, personal use; not redistributed or committed | `import_api_football.py` |
 
 We decided **against**:
 
@@ -42,8 +44,14 @@ We decided **against**:
   their advanced data comes from a commercial provider.
 - **Kaggle datasets without a stated licence** (for example "Champions League
   Historical Match 2020–2026"). Unclear provenance and no permission to reuse.
-- **Paid APIs** (Sportmonks, API-Football, FootyStats). They may be added later
-  as a deliberate, paid decision, not by default.
+- **Paid APIs** (Sportmonks, FootyStats). They may be added later as a deliberate,
+  paid decision, not by default. API-Football is used on its **free** plan with the
+  user's own key (December 2026): the key lives outside the repository, every
+  response is cached so no request is repeated, and the importer stays inside the
+  daily quota.
+- **transfermarkt-datasets** (GitHub, labelled CC0). Considered in December 2026 for
+  per-match player data and rejected: it is built by scraping Transfermarkt, whose
+  terms forbid that, so the CC0 label cannot grant reuse rights.
 
 A new source needs its licence or terms checked and written into this table
 before an import is merged.
