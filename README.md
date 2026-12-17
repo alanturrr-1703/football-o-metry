@@ -46,6 +46,16 @@ start Vite with `BACKEND_URL=http://localhost:8090 FRONTEND_PORT=8082 npm run de
 | `GET /api/players/{id}` | One player |
 | `GET /api/players/{id}/photo` | Stored player photo |
 | `GET /api/players/{id}/career` | Club career, oldest first; clubs without a page have a null id |
+| `GET /api/touches/players?team=Real Madrid` | Players with StatsBomb event data for a team |
+| `GET /api/touches/players/{statsbombId}` | Per-season and per-match touches, average position, touch grid and touches by position |
+| `GET /api/stadiums`, `GET /api/stadiums/{slug}` | Stadiums with capacity, opening date and this season's home crowds |
+| `GET /api/clubs/{id}/season?season=` | A club's season: squad statistics by competition and every match with scorers and attendance |
+| `GET /api/clubs/{id}/seasons` | Every recorded season with W–D–L, goals, average home crowd and top scorer |
+| `GET /api/clubs/{id}/all-time` | Every player recorded for the club, with totals by competition and season-by-season lines |
+| `GET /api/players/{id}/goals` | Matches in which the player scored, with minutes and penalties |
+| `GET /api/players/{id}/matches` | Every match API-Football recorded for the player: minutes, rating, shots, passes, duels, cards |
+| `GET /api/fixtures/{id}` | Line-ups, formations, events and every player's numbers for one API-Football fixture |
+| `GET /api/players/{id}/seasons` | A player's season statistics |
 | `GET /api/clubs/{id}/former?page=&size=` | Former players of the club, most recent first |
 
 Build and verify the backend with:
@@ -215,4 +225,67 @@ python3 scripts/import_player_careers.py --contact <your URL or email>
 
 See `docs/adr/0002-data-sources-and-scraping.md` for the sources and the rules
 every import follows.
+
+## Bernabéu: player touch maps
+
+`scripts/import_statsbomb_player_events.py` reads StatsBomb Open Data event and lineup files
+(cached on the SSD, never committed) and stores one row per player per match in
+`football.player_match_events` (`db/007_player_match_events.sql`): touches and other actions,
+minutes, positions played, average position, a 12 x 8 touch grid, touches by position and
+every touch location. Players are linked to `football.players` by name, guarded by first
+initial and age at the match date.
+
+```bash
+python3 scripts/import_statsbomb_player_events.py --team "Real Madrid" --club "Real Madrid CF"
+```
+
+The Bernabéu page shows these in a procedural 3D stadium (three.js, `frontend/src/components/stadium/`): four-tier bowl with every seat instanced, steel louvre façade with LED lighting, corner ramp towers, a retractable roof of two five-cushion halves sliding on rail trusses, a 360° video ring, a pitch in six trays that retracts into the greenhouse below, day/dusk/night lighting and the streets around it. Coverage is StatsBomb's:
+71 Real Madrid matches (La Liga 2015/16 in full, Clásicos 2005–2021, Champions League finals
+2014–2018, two historic games), so season figures average those matches only.
+
+## Stadiums and club seasons
+
+`scripts/import_club_season.py` reads a club's English Wikipedia season article (squad statistics,
+clean sheets, disciplinary record and every match box with scorers, venue and attendance) and the
+stadium's infobox, into `football.stadiums`, `football.player_season_stats`,
+`football.club_season_matches` and `football.club_season_goals` (`db/008_stadiums_and_club_seasons.sql`).
+Players link through their article titles; matches link to `football.matches` by date.
+
+```bash
+python3 scripts/import_club_season.py --contact <url-or-email>   # Real Madrid 2026/27 and the Bernabéu by default
+```
+
+Re-run it to pick up new results; it replaces that club's season. To load every Real Madrid season
+since 1996/97 (finish with the current season so the stadium's latest season stays correct):
+
+```bash
+for y in $(seq 1996 2026); do n=$((y+1)); art="${y}–${n: -2} Real Madrid CF season"
+  [ $y = 1999 ] && art="1999–2000 Real Madrid CF season"
+  python3 scripts/import_club_season.py --season "$y/${n: -2}" --article "$art" --contact <url-or-email>; done
+```
+
+The parser handles the article layouts used over the years (`Extended football squad`, `fb ss player`,
+`Efs player`, `{{sortname}}` names, scorers before or after `{{goal}}`). Clean sheets only appear in
+articles from 2019/20 on, and disciplinary tables are missing from some older seasons.
+
+## Per-match player data (API-Football)
+
+`scripts/import_api_football.py` loads line-ups, minutes, ratings and per-player match statistics
+into `football.player_match_stats`, `football.api_fixtures` and `football.api_match_events`, and every
+club's home ground into `football.stadiums` (`db/009_api_football.sql`). It uses a free API-Football
+key, kept outside the repository:
+
+```bash
+mkdir -p ~/.config/football-o-metry && chmod 700 ~/.config/football-o-metry
+printf '%s' 'YOUR-KEY' > ~/.config/football-o-metry/api-football.key && chmod 600 ~/.config/football-o-metry/api-football.key
+
+python3 scripts/import_api_football.py status     # plan and requests left today (free call)
+python3 scripts/import_api_football.py stadiums   # 6 calls: every club's ground in the six competitions
+python3 scripts/import_api_football.py club --team "Real Madrid CF" --api-team 541
+```
+
+The free plan allows 100 requests a day. One call lists a club's season and one call returns full
+detail for 20 matches, so a season costs about 4 calls. Responses are cached on the SSD and never
+requested twice, seasons the plan cannot reach are remembered from the API's error, and a run stops
+with `--reserve` requests left (default 3). Run it again the next day to continue.
 
