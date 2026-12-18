@@ -1,0 +1,20 @@
+# Reviewed decisions the automatic rules cannot make. Actions:
+#   merge      name and other are the same club
+#   separate   name and other are different clubs (never merge)
+#   canonical  the club containing name is called other
+action,name,other,note
+merge,Ath Bilbao,Athletic Club,football-data abbreviation
+merge,Ath Madrid,Club Atlético de Madrid,"football-data abbreviation; ""Ath"" also means Athletic, so no rule can expand it"
+merge,Espanol,RCD Espanyol de Barcelona,football-data spelling
+merge,Villareal,Villarreal,football-data typo used only in 1998/99
+merge,Lyon,Olympique Lyonnais,city name vs official name
+merge,Rennes,Stade Rennais FC 1901,city name vs official name
+merge,Brest,Stade Brestois 29,city name vs official name
+merge,Sp Lisbon,Sporting Clube de Portugal,football-data name
+merge,Desp. Chaves,Chaves,"GD Chaves; football-data used ""Desp. Chaves"" in 1996-98"
+merge,Lazio Roma (ITA),SS Lazio,"OpenFootball 2020/21 name; ""Roma"" in it made the automatic match ambiguous"
+merge,Croatia Zagreb,Dinamo Zagreb (CRO),Dinamo Zagreb's name in 1993-2000
+separate,Est Amadora,Estrela,original Estrela da Amadora (dissolved 2011) vs the refounded club
+separate,Ajaccio,Ajaccio GFCO,AC Ajaccio and GFC Ajaccio are different clubs
+separate,Paris FC,Paris SG,different clubs
+canonical,Chaves,Chaves,"current name; ""Desp. Chaves"" was only used in 1996-98"

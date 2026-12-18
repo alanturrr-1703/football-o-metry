@@ -1,0 +1,6 @@
+# Clubs whose English Wikipedia article the automatic Wikidata match gets wrong.
+# Used by scripts/import_players.py.
+team_name,wikipedia_title
+Sporting Clube de Portugal,Sporting CP
+AS Monaco FC,AS Monaco FC
+Sabah,Sabah FC (Azerbaijan)

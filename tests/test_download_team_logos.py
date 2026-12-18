@@ -107,6 +107,36 @@ class EligibleCandidatesTests(unittest.TestCase):
 
         self.assertEqual(candidates, [])
 
+    def test_lenient_mode_rejects_single_token_false_match(self) -> None:
+        candidates = eligible_candidates(
+            "Liverpool",
+            [commons_page("File:Liverpool Montevideo football crest.png")],
+            lenient=True,
+        )
+
+        self.assertEqual(candidates, [])
+
+    def test_very_lenient_mode_rejects_rival_club_designator(self) -> None:
+        candidates = eligible_candidates(
+            "Manchester United",
+            [commons_page("File:Manchester City football crest.png")],
+            very_lenient=True,
+        )
+
+        self.assertEqual(candidates, [])
+
+    def test_very_lenient_mode_returns_ties_for_ambiguity_check(self) -> None:
+        candidates = eligible_candidates(
+            "Newcastle United",
+            [
+                commons_page("File:Newcastle Jets crest.png"),
+                commons_page("File:Newcastle Falcons crest.png"),
+            ],
+            very_lenient=True,
+        )
+
+        self.assertEqual(len(candidates), 2)
+
 
 class DownloadImageTests(unittest.TestCase):
     def test_downloads_svg_when_content_type_is_missing(self) -> None:

@@ -28,6 +28,7 @@ from import_match_archive import psql_args, run_sql
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_FILE = ROOT / "db/002_teams.sql"
+ALIAS_SCHEMA_FILE = ROOT / "db/003_team_aliases.sql"
 MAX_LOGO_SIZE = 5 * 1024 * 1024
 MANIFEST_COLUMNS = ("team_name", "file_name", "source_url", "license")
 IMAGE_MIME_TYPES = {
@@ -52,8 +53,9 @@ class TeamLogo:
 
 
 def apply_schema() -> None:
-    with SCHEMA_FILE.open("rb") as schema:
-        subprocess.run(psql_args(interactive=True), stdin=schema, check=True)
+    for schema_file in (SCHEMA_FILE, ALIAS_SCHEMA_FILE):
+        with schema_file.open("rb") as schema:
+            subprocess.run(psql_args(interactive=True), stdin=schema, check=True)
 
 
 def seed_teams() -> None:
@@ -84,6 +86,27 @@ def get_team_names() -> set[str]:
     return set(names)
 
 
+def team_name_lookup() -> dict[str, str]:
+    """Map every known team name and alias to the team's canonical name."""
+    result = run_sql(
+        """
+        SELECT COALESCE(json_object_agg(name, canonical)::text, '{}')
+        FROM (
+            SELECT team_name AS name, team_name AS canonical FROM football.teams
+            UNION
+            SELECT a.alias, t.team_name
+            FROM football.team_aliases AS a
+            JOIN football.teams AS t USING (team_id)
+        ) AS names
+        """,
+        capture=True,
+    )
+    lookup = json.loads(result)
+    if not isinstance(lookup, dict):
+        raise RuntimeError("Database returned an invalid team-name lookup")
+    return lookup
+
+
 def image_mime_type(path: Path, content: bytes) -> str:
     mime_type = IMAGE_MIME_TYPES.get(path.suffix.lower())
     if mime_type is None:
@@ -112,8 +135,12 @@ def image_mime_type(path: Path, content: bytes) -> str:
 def read_logo_manifest(
     logo_dir: Path,
     manifest_path: Path,
-    known_teams: set[str],
+    known_teams: set[str] | dict[str, str],
 ) -> list[TeamLogo]:
+    """Read logos; manifest names may be aliases (``known_teams`` as a dict
+    maps alias -> canonical). Later rows for an already-seen club are skipped."""
+    if not isinstance(known_teams, dict):
+        known_teams = {name: name for name in known_teams}
     root = logo_dir.resolve(strict=True)
     if not root.is_dir():
         raise ValueError(f"Logo path is not a directory: {logo_dir}")
@@ -134,12 +161,17 @@ def read_logo_manifest(
                 raise ValueError(
                     f"Logo manifest line {line_number} needs team_name and file_name"
                 )
-            if team_name in seen_teams:
-                raise ValueError(f"Duplicate team in logo manifest: {team_name}")
             if team_name not in known_teams:
                 raise ValueError(
-                    f"Team is not present in football.matches: {team_name}"
+                    f"Team is not present in football.teams: {team_name}"
                 )
+            team_name = known_teams[team_name]
+            if team_name in seen_teams:
+                print(
+                    f"Skipping manifest line {line_number}: {team_name} already has a logo row",
+                    file=sys.stderr,
+                )
+                continue
 
             relative_path = Path(file_name)
             if relative_path.is_absolute() or len(relative_path.parts) != 1:
@@ -258,7 +290,7 @@ def main() -> int:
     print(f"Found {len(team_names):,} distinct teams from football.matches.")
 
     if args.manifest:
-        logos = read_logo_manifest(args.logo_dir, args.manifest, team_names)
+        logos = read_logo_manifest(args.logo_dir, args.manifest, team_name_lookup())
         store_logos(logos)
         print(f"Stored logos for {len(logos):,} teams.")
     else:
